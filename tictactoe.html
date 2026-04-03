@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TIC TAC TOE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rajdhani:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07070f;
+    --surface: #0e0e1c;
+    --grid: #1a1a2e;
+    --x-color: #00f5ff;
+    --o-color: #ff2d78;
+    --x-glow: 0 0 20px #00f5ff, 0 0 40px #00f5ffaa, 0 0 80px #00f5ff44;
+    --o-glow: 0 0 20px #ff2d78, 0 0 40px #ff2d78aa, 0 0 80px #ff2d7844;
+    --line-color: #2a2a4a;
+    --text: #e0e0ff;
+    --dim: #5a5a8a;
+    --win-flash: #ffffff;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Rajdhani', sans-serif;
+    overflow: hidden;
+    cursor: crosshair;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  /* Grid background */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 32px;
+  }
+
+  /* Title */
+  .title {
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(12px, 3vw, 22px);
+    letter-spacing: 0.15em;
+    color: var(--text);
+    text-shadow: 0 0 20px rgba(0,245,255,0.6), 0 0 40px rgba(0,245,255,0.3);
+    animation: titlePulse 3s ease-in-out infinite;
+  }
+
+  @keyframes titlePulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.85; }
+  }
+
+  /* Score board */
+  .scoreboard {
+    display: flex;
+    gap: 40px;
+    align-items: center;
+  }
+
+  .score-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .score-label {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--dim);
+  }
+
+  .score-label.x-label { color: var(--x-color); text-shadow: var(--x-glow); }
+  .score-label.o-label { color: var(--o-color); text-shadow: var(--o-glow); }
+
+  .score-num {
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(18px, 4vw, 28px);
+    color: var(--text);
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .score-num.bump {
+    animation: scoreBump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @keyframes scoreBump {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.5); }
+    100% { transform: scale(1); }
+  }
+
+  .score-divider {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  /* Status */
+  .status-bar {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .status {
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(8px, 2vw, 11px);
+    letter-spacing: 0.12em;
+    color: var(--text);
+    text-align: center;
+    transition: all 0.3s ease;
+  }
+
+  .status.x-turn { color: var(--x-color); text-shadow: var(--x-glow); }
+  .status.o-turn { color: var(--o-color); text-shadow: var(--o-glow); }
+  .status.win { animation: winBlink 0.4s ease infinite alternate; }
+  .status.draw { color: var(--dim); }
+
+  @keyframes winBlink {
+    from { opacity: 1; }
+    to { opacity: 0.4; }
+  }
+
+  /* Board */
+  .board-container {
+    position: relative;
+  }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+    position: relative;
+  }
+
+  /* Grid lines */
+  .board::before,
+  .board::after {
+    content: '';
+    position: absolute;
+    background: var(--line-color);
+    box-shadow: 0 0 8px rgba(0,245,255,0.15);
+    pointer-events: none;
+    transition: background 0.3s ease;
+    z-index: 2;
+  }
+
+  /* Vertical lines */
+  .board::before {
+    width: 2px;
+    top: 10px;
+    bottom: 10px;
+    left: 33.33%;
+    transform: translateX(-50%);
+    box-shadow: 0 0 8px rgba(0,245,255,0.2),
+                calc(100% + 2px) 0 0 var(--line-color),
+                calc(100% + 2px) 0 8px rgba(0,245,255,0.2);
+  }
+
+  .grid-line {
+    position: absolute;
+    background: var(--line-color);
+    box-shadow: 0 0 8px rgba(0,245,255,0.15);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .grid-line.v1 { width: 2px; top: 12px; bottom: 12px; left: calc(33.33% - 1px); }
+  .grid-line.v2 { width: 2px; top: 12px; bottom: 12px; left: calc(66.66% - 1px); }
+  .grid-line.h1 { height: 2px; left: 12px; right: 12px; top: calc(33.33% - 1px); }
+  .grid-line.h2 { height: 2px; left: 12px; right: 12px; top: calc(66.66% - 1px); }
+
+  /* Cell */
+  .cell {
+    width: clamp(90px, 22vw, 140px);
+    height: clamp(90px, 22vw, 140px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.15s ease;
+  }
+
+  .cell:hover:not(.filled):not(.game-over) {
+    background: rgba(255,255,255,0.03);
+  }
+
+  .cell:hover:not(.filled):not(.game-over)::after {
+    content: attr(data-preview);
+    position: absolute;
+    font-size: clamp(36px, 9vw, 60px);
+    font-weight: 900;
+    font-family: 'Rajdhani', sans-serif;
+    opacity: 0.15;
+    pointer-events: none;
+  }
+
+  .cell[data-preview="X"]:hover:not(.filled):not(.game-over)::after {
+    color: var(--x-color);
+  }
+
+  .cell[data-preview="O"]:hover:not(.filled):not(.game-over)::after {
+    color: var(--o-color);
+  }
+
+  /* Mark */
+  .mark {
+    font-size: clamp(44px, 10vw, 72px);
+    font-weight: 700;
+    font-family: 'Rajdhani', sans-serif;
+    line-height: 1;
+    animation: markAppear 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    transform: scale(0);
+    display: block;
+  }
+
+  .mark.x {
+    color: var(--x-color);
+    text-shadow: var(--x-glow);
+  }
+
+  .mark.o {
+    color: var(--o-color);
+    text-shadow: var(--o-glow);
+  }
+
+  .mark.win-mark {
+    animation: markAppear 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards,
+               winPulse 0.6s 0.3s ease-in-out infinite alternate;
+  }
+
+  @keyframes markAppear {
+    from { transform: scale(0) rotate(-10deg); opacity: 0; }
+    to   { transform: scale(1) rotate(0deg);  opacity: 1; }
+  }
+
+  @keyframes winPulse {
+    from { filter: brightness(1); transform: scale(1); }
+    to   { filter: brightness(1.5); transform: scale(1.1); }
+  }
+
+  /* Win line overlay */
+  .win-line {
+    position: absolute;
+    background: linear-gradient(90deg, transparent, currentColor, transparent);
+    border-radius: 4px;
+    z-index: 10;
+    pointer-events: none;
+    animation: winLineAppear 0.4s ease forwards;
+    transform-origin: center;
+  }
+
+  @keyframes winLineAppear {
+    from { opacity: 0; transform: scaleX(0); }
+    to   { opacity: 0.7; transform: scaleX(1); }
+  }
+
+  /* Reset button */
+  .reset-btn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(8px, 2vw, 10px);
+    letter-spacing: 0.12em;
+    color: var(--dim);
+    background: transparent;
+    border: 2px solid #2a2a4a;
+    padding: 14px 28px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-transform: uppercase;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .reset-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(0,245,255,0.05), rgba(255,45,120,0.05));
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .reset-btn:hover {
+    color: var(--text);
+    border-color: #4a4a7a;
+    box-shadow: 0 0 20px rgba(0,245,255,0.1), inset 0 0 20px rgba(0,245,255,0.05);
+    transform: translateY(-2px);
+  }
+
+  .reset-btn:hover::before { opacity: 1; }
+
+  .reset-btn:active {
+    transform: translateY(0);
+  }
+
+  /* Flash effect on win */
+  .flash-overlay {
+    position: fixed;
+    inset: 0;
+    background: white;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 200;
+    animation: none;
+  }
+
+  .flash-overlay.flash {
+    animation: flashEffect 0.5s ease forwards;
+  }
+
+  @keyframes flashEffect {
+    0% { opacity: 0.4; }
+    100% { opacity: 0; }
+  }
+
+  /* Particle burst */
+  .particle {
+    position: fixed;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 150;
+    animation: particleFly var(--dur) ease forwards;
+  }
+
+  @keyframes particleFly {
+    0% { transform: translate(0,0) scale(1); opacity: 1; }
+    100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+  }
+
+</style>
+</head>
+<body>
+
+<div class="flash-overlay" id="flashOverlay"></div>
+
+<div class="wrapper">
+  <div class="title">TIC&nbsp;&nbsp;TAC&nbsp;&nbsp;TOE</div>
+
+  <div class="scoreboard">
+    <div class="score-item">
+      <div class="score-label x-label">PLAYER X</div>
+      <div class="score-num" id="scoreX">0</div>
+    </div>
+    <div class="score-divider">—</div>
+    <div class="score-item">
+      <div class="score-label" style="color:var(--dim)">DRAWS</div>
+      <div class="score-num" id="scoreD">0</div>
+    </div>
+    <div class="score-divider">—</div>
+    <div class="score-item">
+      <div class="score-label o-label">PLAYER O</div>
+      <div class="score-num" id="scoreO">0</div>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <div class="status x-turn" id="status">PLAYER X — YOUR MOVE</div>
+  </div>
+
+  <div class="board-container">
+    <div class="board" id="board">
+      <div class="grid-line v1"></div>
+      <div class="grid-line v2"></div>
+      <div class="grid-line h1"></div>
+      <div class="grid-line h2"></div>
+      <div class="cell" data-index="0" data-preview="X"></div>
+      <div class="cell" data-index="1" data-preview="X"></div>
+      <div class="cell" data-index="2" data-preview="X"></div>
+      <div class="cell" data-index="3" data-preview="X"></div>
+      <div class="cell" data-index="4" data-preview="X"></div>
+      <div class="cell" data-index="5" data-preview="X"></div>
+      <div class="cell" data-index="6" data-preview="X"></div>
+      <div class="cell" data-index="7" data-preview="X"></div>
+      <div class="cell" data-index="8" data-preview="X"></div>
+    </div>
+  </div>
+
+  <button class="reset-btn" id="resetBtn">[ NEW GAME ]</button>
+</div>
+
+<script>
+  const WINS = [
+    [0,1,2],[3,4,5],[6,7,8], // rows
+    [0,3,6],[1,4,7],[2,5,8], // cols
+    [0,4,8],[2,4,6]           // diags
+  ];
+
+  let board = Array(9).fill(null);
+  let current = 'X';
+  let gameOver = false;
+  let scores = { X: 0, O: 0, D: 0 };
+
+  const cells = document.querySelectorAll('.cell');
+  const statusEl = document.getElementById('status');
+  const scoreX = document.getElementById('scoreX');
+  const scoreO = document.getElementById('scoreO');
+  const scoreD = document.getElementById('scoreD');
+  const boardEl = document.getElementById('board');
+  const flashEl = document.getElementById('flashOverlay');
+
+  function updateStatus(msg, cls) {
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + cls;
+  }
+
+  function updatePreviews() {
+    cells.forEach(c => {
+      if (!c.classList.contains('filled')) {
+        c.dataset.preview = current;
+      }
+    });
+  }
+
+  function checkWin() {
+    for (const [a,b,c] of WINS) {
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+        return [a,b,c];
+      }
+    }
+    return null;
+  }
+
+  function spawnParticles(x, y, color) {
+    for (let i = 0; i < 20; i++) {
+      const p = document.createElement('div');
+      p.className = 'particle';
+      const angle = (Math.random() * 360) * Math.PI / 180;
+      const dist = 60 + Math.random() * 140;
+      p.style.cssText = `
+        left: ${x}px; top: ${y}px;
+        background: ${color};
+        box-shadow: 0 0 6px ${color};
+        --tx: ${Math.cos(angle) * dist}px;
+        --ty: ${Math.sin(angle) * dist}px;
+        --dur: ${0.5 + Math.random() * 0.5}s;
+      `;
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 1100);
+    }
+  }
+
+  function drawWinLine(combo) {
+    const cellSize = cells[0].offsetWidth;
+    const containerRect = boardEl.getBoundingClientRect();
+    const [a, b, c] = combo;
+
+    // Get center of first and last winning cell
+    const getCenter = (idx) => {
+      const r = cells[idx].getBoundingClientRect();
+      return {
+        x: r.left + r.width / 2 - containerRect.left,
+        y: r.top + r.height / 2 - containerRect.top,
+      };
+    };
+
+    const ca = getCenter(a);
+    const cc = getCenter(c);
+
+    const dx = cc.x - ca.x;
+    const dy = cc.y - ca.y;
+    const length = Math.sqrt(dx*dx + dy*dy) + 40;
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const midX = (ca.x + cc.x) / 2;
+    const midY = (ca.y + cc.y) / 2;
+
+    const line = document.createElement('div');
+    line.className = 'win-line';
+    const color = current === 'X' ? '#00f5ff' : '#ff2d78';
+    line.style.cssText = `
+      width: ${length}px;
+      height: 4px;
+      left: ${midX - length/2}px;
+      top: ${midY - 2}px;
+      color: ${color};
+      background: linear-gradient(90deg, transparent, ${color}, transparent);
+      box-shadow: 0 0 12px ${color};
+      transform: rotate(${angle}deg);
+    `;
+    boardEl.appendChild(line);
+  }
+
+  cells.forEach(cell => {
+    cell.addEventListener('click', () => {
+      const idx = +cell.dataset.index;
+      if (gameOver || board[idx]) return;
+
+      board[idx] = current;
+      cell.classList.add('filled');
+
+      const mark = document.createElement('span');
+      mark.className = `mark ${current.toLowerCase()}`;
+      mark.textContent = current;
+      cell.appendChild(mark);
+
+      const win = checkWin();
+
+      if (win) {
+        gameOver = true;
+        boardEl.classList.add('game-over');
+        cells.forEach(c => c.classList.add('game-over'));
+
+        // Highlight winning marks
+        win.forEach(i => {
+          const m = cells[i].querySelector('.mark');
+          if (m) m.classList.add('win-mark');
+        });
+
+        drawWinLine(win);
+
+        // Flash + particles
+        flashEl.classList.remove('flash');
+        void flashEl.offsetWidth;
+        flashEl.classList.add('flash');
+
+        const winRect = cells[win[1]].getBoundingClientRect();
+        const cx = winRect.left + winRect.width/2;
+        const cy = winRect.top + winRect.height/2;
+        const color = current === 'X' ? '#00f5ff' : '#ff2d78';
+        spawnParticles(cx, cy, color);
+
+        scores[current]++;
+        if (current === 'X') {
+          scoreX.textContent = scores.X;
+          scoreX.classList.add('bump');
+          setTimeout(() => scoreX.classList.remove('bump'), 400);
+        } else {
+          scoreO.textContent = scores.O;
+          scoreO.classList.add('bump');
+          setTimeout(() => scoreO.classList.remove('bump'), 400);
+        }
+
+        updateStatus(`PLAYER ${current} WINS!`, (current === 'X' ? 'x-turn' : 'o-turn') + ' win');
+
+      } else if (board.every(v => v)) {
+        gameOver = true;
+        boardEl.classList.add('game-over');
+        cells.forEach(c => c.classList.add('game-over'));
+        scores.D++;
+        scoreD.textContent = scores.D;
+        scoreD.classList.add('bump');
+        setTimeout(() => scoreD.classList.remove('bump'), 400);
+        updateStatus('DRAW — NO WINNER', 'draw');
+
+      } else {
+        current = current === 'X' ? 'O' : 'X';
+        updatePreviews();
+        updateStatus(
+          `PLAYER ${current} — YOUR MOVE`,
+          current === 'X' ? 'x-turn' : 'o-turn'
+        );
+      }
+    });
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    board = Array(9).fill(null);
+    current = 'X';
+    gameOver = false;
+
+    cells.forEach(c => {
+      c.innerHTML = '';
+      c.classList.remove('filled', 'game-over');
+      c.dataset.preview = 'X';
+    });
+
+    // Remove win lines
+    boardEl.querySelectorAll('.win-line').forEach(l => l.remove());
+    boardEl.classList.remove('game-over');
+
+    updateStatus('PLAYER X — YOUR MOVE', 'x-turn');
+  });
+</script>
+</body>
+</html>
